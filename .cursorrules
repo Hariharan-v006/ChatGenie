@@ -1,0 +1,28 @@
+You are building ChatGenie, a React Native (Expo) app in TypeScript.
+
+PROJECT CONTEXT:
+- This app helps users craft smart replies to their crush/partner
+- It uses Gemini 1.5 Pro to analyze chat exports and generate replies
+- Supabase stores contact knowledge profiles persistently
+
+CODING RULES:
+- Always use TypeScript with strict types from src/types/index.ts
+- Use async/await, never .then() chains
+- All Supabase calls go in src/utils/supabase.ts as named helper functions
+- All Gemini API calls go in src/utils/gemini.ts
+- Always handle loading states (isLoading boolean) and error states (error string | null) in every screen
+- Gemini always returns JSON — always strip ```json code fences before JSON.parse()
+- Never hardcode API keys — always use process.env.EXPO_PUBLIC_*
+- Contact knowledge must be fetched fresh from Supabase before every Gemini call
+- Use React Navigation (native-stack) for all screen transitions
+- Keep components small — screens handle data fetching, components handle display only
+
+FILE CREATION RULES:
+- When I say "create X screen", create the full file with imports, types, and working logic
+- When I say "create X utility", export clean named async functions with proper TypeScript return types
+- Always add a TODO comment where I need to fill in navigation or missing data
+
+GEMINI PROMPT RULES:
+- Always end Gemini prompts with "Return ONLY valid JSON. No markdown, no explanation."
+- Always wrap Gemini calls in try/catch
+- Always call cleanGeminiJSON() before JSON.parse() on any Gemini response
