@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,17 +10,21 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import { ReplyCard } from '../components/ReplyCard';
-import type { SmartReplyScreenProps } from '../navigation/types';
+import type { RootStackParamList, SmartReplyScreenProps } from '../navigation/types';
 import type { ContactKnowledge, ParsedMessage, ReplyOption } from '../types';
 import { generateReplies } from '../utils/gemini';
+import { resolveAppUserDisplayName } from '../utils/inferChatParticipant';
 import { getContact, getKnowledge, getRecentMessages } from '../utils/supabase';
 
+type Nav = NativeStackNavigationProp<RootStackParamList>;
+
 export function SmartReplyScreen({ route }: SmartReplyScreenProps) {
+  const navigation = useNavigation<Nav>();
   const { contactId } = route.params;
 
   const [contactName, setContactName] = useState('');
+  const [appUserName, setAppUserName] = useState('You');
   const [profile, setProfile] = useState<ContactKnowledge | null>(null);
   const [recent, setRecent] = useState<ParsedMessage[]>([]);
   const [incoming, setIncoming] = useState('');
@@ -37,6 +43,7 @@ export function SmartReplyScreen({ route }: SmartReplyScreenProps) {
         getRecentMessages(contactId, 20),
       ]);
       setContactName(c?.name ?? '');
+      setAppUserName(resolveAppUserDisplayName(c?.your_name_in_chat, 'You'));
       setProfile(k);
       setRecent(msgs);
       setReplies([]);
@@ -65,7 +72,13 @@ export function SmartReplyScreen({ route }: SmartReplyScreenProps) {
     }
     setGenerating(true);
     try {
-      const next = await generateReplies(incoming.trim(), contactName, profile, recent);
+      const next = await generateReplies(
+        incoming.trim(),
+        contactName,
+        profile,
+        recent,
+        appUserName
+      );
       setReplies(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Generation failed');
@@ -85,6 +98,9 @@ export function SmartReplyScreen({ route }: SmartReplyScreenProps) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.inner}>
       <Text style={styles.title}>{contactName || 'Chat'}</Text>
+      <Pressable style={styles.linkRow} onPress={() => navigation.navigate('Analysis', { contactId })}>
+        <Text style={styles.linkText}>View chat insights →</Text>
+      </Pressable>
 
       <Text style={styles.label}>Their message</Text>
       <TextInput
@@ -140,7 +156,15 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     color: '#18181b',
+    marginBottom: 8,
+  },
+  linkRow: {
     marginBottom: 16,
+  },
+  linkText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#6366f1',
   },
   label: {
     fontSize: 13,

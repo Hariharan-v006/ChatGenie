@@ -22,6 +22,8 @@ export interface Contact {
   id: string;
   user_id: string;
   name: string;
+  /** Optional: only present if DB has `your_name_in_chat` column (app does not write it). */
+  your_name_in_chat?: string | null;
   platform: Platform;
   created_at: string;
   last_import_at?: string | null;
@@ -61,4 +63,20 @@ export interface RelationshipClassification {
   relationship_type: RelationshipType | string;
   emotional_closeness: EmotionalCloseness | string;
   romantic_tension: RomanticTension | string;
+}
+
+export type LatestMessageTone = 'positive' | 'negative' | 'neutral' | 'important';
+
+export interface ChatAnalysisPayload {
+  sentiment_summary: string;
+  relationship_summary: string;
+  frequent_keywords: { word: string; count: number }[];
+  latest_message_tone: LatestMessageTone | string;
+  latest_message_preview: string;
+  latest_message_reason: string;
+  top_emojis: { emoji: string; count: number }[];
+  hourly_activity: number[];
+  daily_message_counts: { date: string; count: number }[];
+  analyzed_at: string;
+  total_messages_analyzed: number;
 }

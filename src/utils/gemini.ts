@@ -1,5 +1,12 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import type { ContactKnowledge, ParsedMessage, RelationshipClassification, ReplyOption } from '../types';
+import type {
+  ChatAnalysisPayload,
+  ContactKnowledge,
+  LatestMessageTone,
+  ParsedMessage,
+  RelationshipClassification,
+  ReplyOption,
+} from '../types';
 import { classifyRelationship } from './relationship-classifier';
 
 const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
@@ -99,7 +106,8 @@ function coerceReplyOptions(raw: unknown): ReplyOption[] {
 
 export const buildKnowledgeProfile = async (
   messages: ParsedMessage[],
-  contactName: string
+  contactName: string,
+  appUserName: string = 'You'
 ): Promise<Omit<ContactKnowledge, 'id' | 'contact_id' | 'last_updated'>> => {
   const model = getModel();
 
@@ -109,7 +117,13 @@ export const buildKnowledgeProfile = async (
     .join('\n');
 
   const prompt = `
-Analyze this conversation carefully and understand the relationship between the user and "${contactName}".
+Analyze this conversation carefully.
+
+WHO IS WHO (match sender labels in the log):
+- "${appUserName}" = the ChatGenie app user (the person who wants reply help).
+- "${contactName}" = the other person they are texting.
+
+Understand how "${appUserName}" and "${contactName}" relate based on what each one says and how they interact.
 
 CHAT:
 ${chatText}
@@ -156,7 +170,7 @@ Return ONLY JSON. No markdown. No explanation.
   const text = result.response.text();
   const raw = safeParse<Record<string, unknown>>(text, {});
   const merged = { ...emptyKnowledgeFallback, ...raw } as Record<string, unknown>;
-  const classification = await classifyRelationship(chatText, contactName);
+  const classification = await classifyRelationship(chatText, contactName, appUserName);
   return coerceKnowledgeProfile(merged, classification);
 };
 
@@ -167,7 +181,8 @@ Return ONLY JSON. No markdown. No explanation.
 export const mergeKnowledgeProfile = async (
   existingProfile: ContactKnowledge,
   newMessages: ParsedMessage[],
-  contactName: string
+  contactName: string,
+  appUserName: string = 'You'
 ): Promise<Omit<ContactKnowledge, 'id' | 'contact_id' | 'last_updated'>> => {
   const model = getModel();
 
@@ -178,6 +193,8 @@ export const mergeKnowledgeProfile = async (
 
   const prompt = `
 Update this profile using the new messages. Return the FULL updated profile as JSON only.
+
+Participants: "${appUserName}" = app user (reply helper); "${contactName}" = the other person. Use sender names in the log to tell them apart.
 
 Existing profile:
 ${JSON.stringify(recordFromExistingProfile(existingProfile))}
@@ -198,7 +215,7 @@ Return ONLY valid JSON. No markdown.
   const fallbackRecord = recordFromExistingProfile(existingProfile);
   const raw = safeParse<Record<string, unknown>>(text, fallbackRecord);
   const merged = { ...fallbackRecord, ...raw };
-  const classification = await classifyRelationship(chatText, contactName);
+  const classification = await classifyRelationship(chatText, contactName, appUserName);
   return coerceKnowledgeProfile(merged, classification);
 };
 
@@ -210,7 +227,8 @@ export const generateReplies = async (
   incomingMessage: string,
   contactName: string,
   profile: ContactKnowledge,
-  recentHistory: ParsedMessage[]
+  recentHistory: ParsedMessage[],
+  appUserName: string = 'You'
 ): Promise<ReplyOption[]> => {
   const model = getModel();
 
@@ -221,6 +239,11 @@ export const generateReplies = async (
 
   const prompt = `
 You are ChatGenie — a human conversation assistant.
+
+WHO YOU WRITE FOR:
+- You are drafting replies for "${appUserName}" (the app user) to send to "${contactName}".
+- The new message below is from "${contactName}" to "${appUserName}" (incoming from the contact).
+- Match "${appUserName}"'s voice when possible; do not speak as "${contactName}".
 
 IMPORTANT RULES:
 - NEVER repeat or paraphrase the input message
@@ -289,12 +312,14 @@ Return ONLY valid JSON. No markdown. No explanation.
 export const generateLiveReply = async (
   extractedMessage: string,
   contactName: string,
-  profile: ContactKnowledge
+  profile: ContactKnowledge,
+  appUserName: string = 'You'
 ): Promise<string> => {
   const model = getModel();
 
   const prompt = `
-You are ChatGenie in live mode. Reply naturally to ${contactName}.
+You are ChatGenie in live mode. Draft a reply for "${appUserName}" (the app user) to send to "${contactName}".
+The snippet below is what "${contactName}" said (or the chat line to respond to). Write only "${appUserName}"'s outgoing message.
 
 CONTACT PROFILE
 Relationship Type: ${profile.relationship_type ?? 'unknown'}
@@ -313,4 +338,107 @@ Return only the reply text. No quotes, no JSON, no explanation.
 
   const result = await model.generateContent(prompt);
   return result.response.text().trim();
+};
+
+export type ChatAnalysisInsightResult = Pick<
+  ChatAnalysisPayload,
+  'sentiment_summary' | 'relationship_summary' | 'latest_message_tone' | 'latest_message_reason'
+>;
+
+const toneValues: LatestMessageTone[] = ['positive', 'negative', 'neutral', 'important'];
+
+function coerceTone(v: unknown): LatestMessageTone {
+  return typeof v === 'string' && toneValues.includes(v as LatestMessageTone)
+    ? (v as LatestMessageTone)
+    : 'neutral';
+}
+
+// ─────────────────────────────────────────────
+// 5. CHAT ANALYSIS (post-import insights)
+// ─────────────────────────────────────────────
+
+export const buildChatAnalysisInsights = async (
+  contactName: string,
+  appUserName: string,
+  latestMessagePreview: string,
+  hourlyActivity: number[],
+  dailyCountsSample: ChatAnalysisPayload['daily_message_counts'],
+  topKeywords: ChatAnalysisPayload['frequent_keywords'],
+  topEmojis: ChatAnalysisPayload['top_emojis'],
+  messages: ParsedMessage[]
+): Promise<ChatAnalysisInsightResult> => {
+  const model = getModel();
+
+  const snippet = messages
+    .slice(-80)
+    .map((m) => `[${m.timestamp}] ${m.sender}: ${m.message}`)
+    .join('\n');
+
+  const statsJson = JSON.stringify(
+    {
+      hourly_activity_0_23: hourlyActivity,
+      daily_counts_last_days: dailyCountsSample,
+      top_keywords: topKeywords.slice(0, 15),
+      top_emojis: topEmojis.slice(0, 12),
+      latest_from_contact: latestMessagePreview,
+    },
+    null,
+    0
+  );
+
+  const prompt = `
+You analyse a private chat between "${appUserName}" (app user) and "${contactName}" (the contact).
+Sender names in the log should match or resemble these labels; use them consistently.
+
+STATISTICS (computed from the full export):
+${statsJson}
+
+RECENT MESSAGES (last up to 80 lines):
+${snippet}
+
+Tasks:
+1) Write a short sentiment overview of how "${contactName}" tends to come across in messages (warm, cold, mixed, stressed, playful, etc.).
+2) Describe the relationship vibe between "${appUserName}" and "${contactName}" in 2–4 sentences (friends, romantic tension, classmates, colleagues, family-like, etc.). Base only on the sample.
+3) Look at the LATEST message attributed to "${contactName}" in the statistics block (latest_from_contact). Classify that message as exactly one of: positive, negative, neutral, important.
+   - "important" = logistics, deadlines, serious requests, health, exams, or anything needing urgent attention even if tone is neutral.
+4) One sentence explaining the latest message classification.
+
+Return ONLY valid JSON:
+{
+  "sentiment_summary": "",
+  "relationship_summary": "",
+  "latest_message_tone": "positive|negative|neutral|important",
+  "latest_message_reason": ""
+}
+
+Return ONLY valid JSON. No markdown. No explanation.
+`;
+
+  const fallback: ChatAnalysisInsightResult = {
+    sentiment_summary: 'Could not auto-summarize this chat.',
+    relationship_summary: 'Import more messages or try again for a richer read.',
+    latest_message_tone: 'neutral',
+    latest_message_reason: '',
+  };
+
+  try {
+    const result = await model.generateContent(prompt);
+    const text = result.response.text();
+    const raw = safeParse<Record<string, unknown>>(text, {});
+    return {
+      sentiment_summary:
+        typeof raw.sentiment_summary === 'string' ? raw.sentiment_summary : fallback.sentiment_summary,
+      relationship_summary:
+        typeof raw.relationship_summary === 'string'
+          ? raw.relationship_summary
+          : fallback.relationship_summary,
+      latest_message_tone: coerceTone(raw.latest_message_tone),
+      latest_message_reason:
+        typeof raw.latest_message_reason === 'string'
+          ? raw.latest_message_reason
+          : fallback.latest_message_reason,
+    };
+  } catch {
+    return fallback;
+  }
 };

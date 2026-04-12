@@ -9,6 +9,7 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { ImportScreen } from './src/screens/ImportScreen';
 import { LiveModeScreen } from './src/screens/LiveModeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { ContactAnalysisScreen } from './src/screens/ContactAnalysisScreen';
 import { SmartReplyScreen } from './src/screens/SmartReplyScreen';
 import supabase from './src/utils/supabase';
 
@@ -71,6 +72,11 @@ export default function App() {
               name="LiveMode"
               component={LiveModeScreen}
               options={{ title: 'Live mode' }}
+            />
+            <Stack.Screen
+              name="Analysis"
+              component={ContactAnalysisScreen}
+              options={{ title: 'Chat insights' }}
             />
           </Stack.Navigator>
         </NavigationContainer>

@@ -18,15 +18,23 @@ import {
   buildKnowledgeProfile,
   mergeKnowledgeProfile,
 } from '../utils/gemini';
+import { runFullChatAnalysis } from '../utils/chatAnalysis';
 import {
   filterNewMessages,
   parseChat,
 } from '../utils/chatParser';
+import { getErrorMessage } from '../utils/errorMessage';
+import {
+  inferAppUserNameFromExport,
+  resolveAppUserDisplayName,
+} from '../utils/inferChatParticipant';
 import supabase, {
   createContact,
   getContact,
   getKnowledge,
   getLastImportTimestamp,
+  getMessagesForAnalysis,
+  saveChatAnalysis,
   saveKnowledge,
   saveMessages,
   updateContactLastImport,
@@ -87,7 +95,7 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
       return;
     }
     if (!existingContactId && !name.trim()) {
-      setError('Enter a contact name.');
+      setError('Enter the name of the person you’re texting (as it appears in the export).');
       return;
     }
 
@@ -111,6 +119,10 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
       if (parsed.length === 0) {
         throw new Error('No messages found. Check the file format and platform.');
       }
+
+      const fullForInfer = existingContactId ? parseChat(content, plat) : parsed;
+      const inferredYou = inferAppUserNameFromExport(fullForInfer, contactName).trim();
+      const appUserLabel = resolveAppUserDisplayName(inferredYou || null, 'You');
 
       let contactId: string;
 
@@ -137,22 +149,46 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
       let profilePayload: Awaited<ReturnType<typeof buildKnowledgeProfile>>;
 
       if (existingKnowledge) {
-        profilePayload = await mergeKnowledgeProfile(existingKnowledge, parsed, contactName);
+        profilePayload = await mergeKnowledgeProfile(
+          existingKnowledge,
+          parsed,
+          contactName,
+          appUserLabel
+        );
       } else if (existingContactId) {
         const fullParsed = parseChat(content, plat);
-        profilePayload = await buildKnowledgeProfile(fullParsed, contactName);
+        profilePayload = await buildKnowledgeProfile(fullParsed, contactName, appUserLabel);
       } else {
-        profilePayload = await buildKnowledgeProfile(parsed, contactName);
+        profilePayload = await buildKnowledgeProfile(parsed, contactName, appUserLabel);
       }
 
       await saveKnowledge(contactId, profilePayload);
       await saveMessages(contactId, parsed, importBatch);
       await updateContactLastImport(contactId);
 
-      navigation.navigate('Home');
+      let insightsOk = false;
+      try {
+        const allMessages = await getMessagesForAnalysis(contactId);
+        const analysis = await runFullChatAnalysis(allMessages, contactName, appUserLabel);
+        await saveChatAnalysis(contactId, analysis);
+        insightsOk = true;
+      } catch (aErr) {
+        Alert.alert(
+          'Insights',
+          getErrorMessage(
+            aErr,
+            'Could not build chat insights. You can open Chat insights later from the contact row.'
+          )
+        );
+      }
+
+      if (insightsOk) {
+        navigation.navigate('Analysis', { contactId });
+      } else {
+        navigation.navigate('Home');
+      }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      setError(msg);
+      setError(getErrorMessage(e, 'Import failed.'));
     } finally {
       setBusy(false);
     }
@@ -162,7 +198,9 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
     <ScrollView style={styles.container} contentContainerStyle={styles.inner}>
       <Text style={styles.title}>Import chat</Text>
       <Text style={styles.hint}>
-        Export a chat from WhatsApp (.txt) or Telegram (JSON), then pick it below.
+        Export a chat from WhatsApp (.txt) or Telegram (JSON), then pick it below. Use the other
+        person’s name exactly as it appears in that export — analysis and AI use it to find their
+        messages.
       </Text>
 
       {existingContactId ? (
@@ -175,14 +213,17 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
         </View>
       ) : (
         <>
-          <Text style={styles.label}>Contact name</Text>
+          <Text style={styles.label}>Person you’re texting</Text>
           <TextInput
             style={styles.input}
-            placeholder="Their name"
+            placeholder="Their name as in the chat file, e.g. Ashika"
             placeholderTextColor="#a1a1aa"
             value={name}
             onChangeText={setName}
           />
+          <Text style={[styles.subLabel, styles.subLabelBelowField]}>
+            Must match the sender label in the export so insights target the right person.
+          </Text>
         </>
       )}
 
@@ -222,7 +263,7 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
         <View style={styles.overlay}>
           <View style={styles.overlayCard}>
             <ActivityIndicator size="large" color="#6366f1" />
-            <Text style={styles.overlayText}>Analysing conversation…</Text>
+            <Text style={styles.overlayText}>Analysing conversation & insights…</Text>
           </View>
         </View>
       </Modal>
@@ -261,6 +302,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#71717a',
     marginTop: 6,
+  },
+  subLabelBelowField: {
+    marginBottom: 16,
   },
   input: {
     backgroundColor: '#fff',

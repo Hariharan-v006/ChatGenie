@@ -22,15 +22,15 @@ import {
 import type { LiveModeScreenProps } from '../navigation/types';
 import type { ContactKnowledge } from '../types';
 import { generateLiveReply } from '../utils/gemini';
-import { inferAppUserNameInChat } from '../utils/participantNames';
-import { getContact, getKnowledge, getRecentMessages } from '../utils/supabase';
+import { resolveAppUserDisplayName } from '../utils/inferChatParticipant';
+import { getContact, getKnowledge } from '../utils/supabase';
 import { resetLiveModeDebounce, shouldProcessMessage } from '../live/liveModeManager';
 
 export function LiveModeScreen({ route }: LiveModeScreenProps) {
   const { contactId } = route.params;
 
   const [contactName, setContactName] = useState('');
-  const [appUserChatName, setAppUserChatName] = useState('You');
+  const [appUserName, setAppUserName] = useState('You');
   const [profile, setProfile] = useState<ContactKnowledge | null>(null);
   const [started, setStarted] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,16 +40,8 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
   const inFlight = useRef(false);
 
   const load = useCallback(async () => {
-    const [c, k, msgs] = await Promise.all([
-      getContact(contactId),
-      getKnowledge(contactId),
-      getRecentMessages(contactId, 200),
-    ]);
-    const nm = c?.name ?? '';
-    setContactName(nm);
-    setAppUserChatName(
-      (c?.viewer_chat_label && c.viewer_chat_label.trim()) || inferAppUserNameInChat(msgs, nm)
-    );
+    const [c, k] = await Promise.all([getContact(contactId), getKnowledge(contactId)]);
+    setContactName(c?.name ?? '');
     setProfile(k);
   }, [contactId]);
 
@@ -86,7 +78,7 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
       inFlight.current = true;
       setBusy(true);
       try {
-        const reply = await generateLiveReply(rawText, contactName, appUserChatName, profile);
+        const reply = await generateLiveReply(rawText, contactName, profile, appUserName);
         await showNativeReplyBubble(reply);
       } catch (e) {
         Alert.alert('Error', e instanceof Error ? e.message : 'Could not generate reply');
@@ -101,7 +93,7 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
       void hideNativeReplyBubble();
       resetLiveModeDebounce();
     };
-  }, [started, profile, contactName, appUserChatName]);
+  }, [started, profile, contactName, appUserName]);
 
   useEffect(() => {
     if (!started) {

@@ -50,7 +50,7 @@ const parseClassificationJson = (text: string): RelationshipClassification => {
 export const classifyRelationship = async (
   chatText: string,
   contactName: string,
-  appUserChatName: string
+  appUserName: string = 'You'
 ): Promise<RelationshipClassification> => {
   if (!genAI) {
     return defaultClassification();
@@ -61,11 +61,11 @@ export const classifyRelationship = async (
   const prompt = `
 You are an expert in social behavior analysis.
 
-PARTICIPANTS (from export sender labels):
-- App user (ChatGenie user): messages from "${appUserChatName}"
-- Contact (other person): the user named them "${contactName}" in the app; match their lines to the corresponding sender name(s) in the chat (often the same string).
+Participants (use these labels consistently):
+- "${appUserName}" = the ChatGenie app user (the person who wants texting help).
+- "${contactName}" = the other person in the conversation.
 
-Analyze the chat conversation and determine the relationship between the app user and the contact.
+Analyze the chat and determine the relationship between "${appUserName}" and "${contactName}".
 
 CHAT:
 ${chatText}

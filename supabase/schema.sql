@@ -22,6 +22,7 @@ create table if not exists contacts (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null references auth.users(id) on delete cascade,
   name          text not null,
+  your_name_in_chat text,
   platform      text not null check (platform in ('whatsapp', 'telegram')),
   created_at    timestamptz not null default now(),
   last_import_at timestamptz
@@ -36,6 +37,8 @@ comment on column contacts.platform is
   'whatsapp or telegram — determines which parser to use on import.';
 comment on column contacts.last_import_at is
   'Updated every time the user imports a new chat export for this contact.';
+comment on column contacts.your_name_in_chat is
+  'App user name as it appears in the export; paired with name for Gemini (who is texting whom).';
 
 
 -- ============================================================
@@ -135,16 +138,34 @@ comment on column reply_history.copied_tone is
 
 
 -- ============================================================
+-- TABLE 5: contact_chat_analysis
+-- Post-import stats + Gemini summaries (sentiment, relationship, latest tone).
+-- ============================================================
+
+create table if not exists contact_chat_analysis (
+  contact_id   uuid primary key references contacts(id) on delete cascade,
+  payload      jsonb not null,
+  updated_at   timestamptz not null default now()
+);
+
+create index if not exists contact_chat_analysis_updated_idx on contact_chat_analysis(updated_at desc);
+
+comment on table contact_chat_analysis is
+  'Cached chat analysis (keywords, emojis, hourly/daily histograms, Gemini narrative).';
+
+
+-- ============================================================
 -- ROW LEVEL SECURITY (RLS)
 -- Every table is locked down — users can only see and edit
 -- their own data. This runs in Supabase's Postgres layer.
 -- ============================================================
 
 -- Enable RLS on all tables
-alter table contacts          enable row level security;
-alter table contact_knowledge enable row level security;
-alter table chat_messages     enable row level security;
-alter table reply_history     enable row level security;
+alter table contacts               enable row level security;
+alter table contact_knowledge      enable row level security;
+alter table chat_messages          enable row level security;
+alter table reply_history          enable row level security;
+alter table contact_chat_analysis  enable row level security;
 
 
 -- ── contacts ──────────────────────────────────────────────
@@ -266,6 +287,49 @@ create policy "Users can insert reply history for their contacts"
   );
 
 
+-- ── contact_chat_analysis ─────────────────────────────────
+
+create policy "Users can view chat analysis for their contacts"
+  on contact_chat_analysis for select
+  using (
+    exists (
+      select 1 from contacts
+      where contacts.id = contact_chat_analysis.contact_id
+      and contacts.user_id = auth.uid()
+    )
+  );
+
+create policy "Users can insert chat analysis for their contacts"
+  on contact_chat_analysis for insert
+  with check (
+    exists (
+      select 1 from contacts
+      where contacts.id = contact_chat_analysis.contact_id
+      and contacts.user_id = auth.uid()
+    )
+  );
+
+create policy "Users can update chat analysis for their contacts"
+  on contact_chat_analysis for update
+  using (
+    exists (
+      select 1 from contacts
+      where contacts.id = contact_chat_analysis.contact_id
+      and contacts.user_id = auth.uid()
+    )
+  );
+
+create policy "Users can delete chat analysis for their contacts"
+  on contact_chat_analysis for delete
+  using (
+    exists (
+      select 1 from contacts
+      where contacts.id = contact_chat_analysis.contact_id
+      and contacts.user_id = auth.uid()
+    )
+  );
+
+
 -- ============================================================
 -- HELPER FUNCTIONS
 -- ============================================================
@@ -303,7 +367,8 @@ and table_type = 'BASE TABLE'
 order by table_name;
 
 -- Expected output:
--- chat_messages      | 6
--- contact_knowledge  | 13
--- contacts           | 6
--- reply_history      | 7
+-- chat_messages           | 6
+-- contact_chat_analysis   | 3
+-- contact_knowledge       | 13
+-- contacts                | 7
+-- reply_history           | 7

@@ -75,6 +75,7 @@ export function HomeScreen() {
             onPress={() => navigation.navigate('SmartReply', { contactId: item.id })}
             onLivePress={() => navigation.navigate('LiveMode', { contactId: item.id })}
             onReimportPress={() => navigation.navigate('Import', { contactId: item.id })}
+            onAnalysisPress={() => navigation.navigate('Analysis', { contactId: item.id })}
           />
         )}
       />

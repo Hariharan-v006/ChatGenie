@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { Contact, ContactKnowledge, ParsedMessage, Platform } from '../types';
+import { ChatAnalysisPayload, Contact, ContactKnowledge, ParsedMessage, Platform } from '../types';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
@@ -47,7 +47,11 @@ export const createContact = async (
 ): Promise<Contact> => {
   const { data, error } = await supabase
     .from('contacts')
-    .insert({ user_id: userId, name, platform })
+    .insert({
+      user_id: userId,
+      name,
+      platform,
+    })
     .select()
     .single();
   if (error) throw error;
@@ -130,4 +134,86 @@ export const getLastImportTimestamp = async (contactId: string): Promise<string 
   if (error) return null;
   const row = data as { timestamp: string } | null;
   return row?.timestamp ?? null;
+};
+
+// ── Chat analysis (post-import insights) ──────────────────
+
+const ANALYSIS_PAGE = 1000;
+
+export const getMessagesForAnalysis = async (
+  contactId: string,
+  maxTotal = 50000
+): Promise<ParsedMessage[]> => {
+  const out: ParsedMessage[] = [];
+  let from = 0;
+  while (out.length < maxTotal) {
+    const to = from + ANALYSIS_PAGE - 1;
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .select('sender, message, timestamp')
+      .eq('contact_id', contactId)
+      .order('timestamp', { ascending: true })
+      .range(from, to);
+    if (error) throw error;
+    const chunk = (data ?? []) as ParsedMessage[];
+    out.push(...chunk);
+    if (chunk.length < ANALYSIS_PAGE) break;
+    from += ANALYSIS_PAGE;
+  }
+  return out.slice(0, maxTotal);
+};
+
+function parseAnalysisPayload(raw: unknown): ChatAnalysisPayload | null {
+  if (raw == null) return null;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as ChatAnalysisPayload;
+    } catch {
+      return null;
+    }
+  }
+  if (typeof raw === 'object') return raw as ChatAnalysisPayload;
+  return null;
+}
+
+export const saveChatAnalysis = async (
+  contactId: string,
+  payload: ChatAnalysisPayload
+): Promise<void> => {
+  const { error } = await supabase.from('contact_chat_analysis').upsert(
+    {
+      contact_id: contactId,
+      payload,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'contact_id' }
+  );
+  if (error) throw error;
+};
+
+export const getChatAnalysis = async (contactId: string): Promise<ChatAnalysisPayload | null> => {
+  const { data, error } = await supabase
+    .from('contact_chat_analysis')
+    .select('payload')
+    .eq('contact_id', contactId)
+    .maybeSingle();
+
+  if (error) {
+    const msg = error.message ?? '';
+    const code = (error as { code?: string }).code;
+    if (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      /contact_chat_analysis/i.test(msg) ||
+      /does not exist/i.test(msg)
+    ) {
+      throw new Error(
+        'Chat insights need the database table contact_chat_analysis. In Supabase SQL Editor, run supabase/migration_contact_chat_analysis.sql, then try again.'
+      );
+    }
+    throw error;
+  }
+
+  const row = data as { payload: unknown } | null;
+  return parseAnalysisPayload(row?.payload ?? null);
 };

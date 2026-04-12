@@ -6,6 +6,7 @@ type Props = {
   onPress: () => void;
   onLivePress: () => void;
   onReimportPress: () => void;
+  onAnalysisPress: () => void;
 };
 
 function formatLastUpdated(iso: string | null | undefined): string {
@@ -20,7 +21,7 @@ function formatLastUpdated(iso: string | null | undefined): string {
   return `${days} days ago`;
 }
 
-export function ContactCard({ contact, onPress, onLivePress, onReimportPress }: Props) {
+export function ContactCard({ contact, onPress, onLivePress, onReimportPress, onAnalysisPress }: Props) {
   const platformLabel = contact.platform === 'whatsapp' ? 'WA' : 'TG';
   const lastRef = contact.last_import_at ?? contact.created_at;
 
@@ -41,6 +42,9 @@ export function ContactCard({ contact, onPress, onLivePress, onReimportPress }: 
         </Pressable>
         <Pressable style={styles.iconBtn} onPress={onLivePress} accessibilityLabel="Live mode">
           <Text style={styles.iconBtnText}>⚡</Text>
+        </Pressable>
+        <Pressable style={styles.iconBtn} onPress={onAnalysisPress} accessibilityLabel="Chat insights">
+          <Text style={styles.iconBtnText}>📊</Text>
         </Pressable>
       </View>
     </View>
