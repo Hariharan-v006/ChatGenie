@@ -66,6 +66,21 @@ export const updateContactLastImport = async (contactId: string): Promise<void> 
   if (error) throw error;
 };
 
+export const updateContactYourNameInChat = async (
+  contactId: string,
+  yourNameInChat: string | null
+): Promise<void> => {
+  const trimmed = yourNameInChat?.trim() ?? '';
+  const value = trimmed.length > 0 ? trimmed : null;
+  const { error } = await supabase.from('contacts').update({ your_name_in_chat: value }).eq('id', contactId);
+  if (error) {
+    // Some deployments may not have the optional column; don't fail imports/analysis for that.
+    const msg = (error as unknown as { message?: string }).message ?? '';
+    if (/your_name_in_chat/i.test(msg) || /column .*your_name_in_chat/i.test(msg)) return;
+    throw error;
+  }
+};
+
 // ── Knowledge ─────────────────────────────────────────────
 
 export const getKnowledge = async (contactId: string): Promise<ContactKnowledge | null> => {

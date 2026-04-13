@@ -139,6 +139,10 @@ export async function runFullChatAnalysis(
   appUserName: string = 'You'
 ): Promise<ChatAnalysisPayload> {
   const local = computeLocalChatStats(messages, contactName);
+  const senderLabels = [...new Set(messages.map((m) => m.sender).filter(Boolean))]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 30);
   const geminiPart = await buildChatAnalysisInsights(
     contactName,
     appUserName,
@@ -147,7 +151,8 @@ export async function runFullChatAnalysis(
     local.daily_message_counts.slice(-60),
     local.frequent_keywords.slice(0, 20),
     local.top_emojis.slice(0, 15),
-    messages
+    messages,
+    senderLabels
   );
 
   return {

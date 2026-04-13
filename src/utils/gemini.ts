@@ -12,6 +12,8 @@ import { classifyRelationship } from './relationship-classifier';
 const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
 const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
 
+const GEMINI_MODEL = 'models/gemini-2.5-flash-lite' as const;
+
 export const cleanGeminiJSON = (text: string): string => {
   return text.replace(/```json/gi, '').replace(/```/g, '').trim();
 };
@@ -28,7 +30,7 @@ const getModel = () => {
   if (!genAI) {
     throw new Error('EXPO_PUBLIC_GEMINI_API_KEY is not set. Add it to .env and restart Expo.');
   }
-  return genAI.getGenerativeModel({ model: 'models/gemini-2.5-flash' });
+  return genAI.getGenerativeModel({ model: GEMINI_MODEL });
 };
 
 function recordFromExistingProfile(k: ContactKnowledge): Record<string, unknown> {
@@ -318,22 +320,71 @@ export const generateLiveReply = async (
   const model = getModel();
 
   const prompt = `
-You are ChatGenie in live mode. Draft a reply for "${appUserName}" (the app user) to send to "${contactName}".
-The snippet below is what "${contactName}" said (or the chat line to respond to). Write only "${appUserName}"'s outgoing message.
+You are ChatGenie Live Reply Assistant.
 
-CONTACT PROFILE
-Relationship Type: ${profile.relationship_type ?? 'unknown'}
-Emotional Closeness: ${profile.emotional_closeness ?? 'medium'}
-Romantic Tension: ${profile.romantic_tension ?? 'none'}
+You generate ONE natural WhatsApp reply for ${appUserName}.
 
-Style: ${profile.communication_style}
-Energy: ${profile.energy_level}
-Humor: ${profile.humor_level}
-
-Their message:
+────────────────────
+MESSAGE FROM ${contactName}:
 "${extractedMessage}"
+────────────────────
 
-Return only the reply text. No quotes, no JSON, no explanation.
+RECENT CONTEXT (important):
+${historyText ?? "No context"}
+
+RELATIONSHIP:
+${profile.relationship_type ?? "unknown"}
+
+STYLE GUIDE:
+- Communication: ${profile.communication_style}
+- Energy: ${profile.energy_level}
+- Humor: ${profile.humor_level}
+
+────────────────────
+CRITICAL RULES:
+
+1. First understand the intent:
+   - Is it a greeting?
+   - Is it a question?
+   - Is it casual chat?
+   - Is it emotional?
+
+2. Then respond naturally like a human would.
+
+3. DO NOT translate language.
+   - If Tamil/English mix → reply same mix
+   - If English → English only
+
+4. DO NOT repeat or paraphrase input.
+
+5. Keep reply SHORT but natural:
+   - 3 to 12 words (NOT fixed 8)
+   - Natural texting style allowed
+
+6. Match relationship tone:
+   friend → casual
+   close friend → playful
+   girlfriend/wife → warm
+   professional → formal
+
+────────────────────
+EXAMPLES:
+
+Input: "How are you?"
+Reply: "I'm good, you?"
+
+Input: "Are you coming tomorrow?"
+Reply: "Yeah, coming 👍"
+
+Input: "Where are you?"
+Reply: "On the way"
+
+Input: "Hi"
+Reply: "Hey!"
+
+────────────────────
+
+Now generate ONLY the reply text.
 `;
 
   const result = await model.generateContent(prompt);
@@ -365,7 +416,8 @@ export const buildChatAnalysisInsights = async (
   dailyCountsSample: ChatAnalysisPayload['daily_message_counts'],
   topKeywords: ChatAnalysisPayload['frequent_keywords'],
   topEmojis: ChatAnalysisPayload['top_emojis'],
-  messages: ParsedMessage[]
+  messages: ParsedMessage[],
+  senderLabels: string[]
 ): Promise<ChatAnalysisInsightResult> => {
   const model = getModel();
 
@@ -373,6 +425,12 @@ export const buildChatAnalysisInsights = async (
     .slice(-80)
     .map((m) => `[${m.timestamp}] ${m.sender}: ${m.message}`)
     .join('\n');
+
+  const senderLabelsText = senderLabels
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 20)
+    .join(', ');
 
   const statsJson = JSON.stringify(
     {
@@ -387,8 +445,19 @@ export const buildChatAnalysisInsights = async (
   );
 
   const prompt = `
-You analyse a private chat between "${appUserName}" (app user) and "${contactName}" (the contact).
-Sender names in the log should match or resemble these labels; use them consistently.
+You analyse a private chat export between TWO people.
+
+IMPORTANT IDENTITY MAPPING (do not swap):
+- App user (the one who wants reply help) is: "${appUserName}"
+- Contact (the other person) is: "${contactName}"
+
+The export contains sender labels (exact strings). Here are the observed sender labels:
+${senderLabelsText || '(unknown)'}
+
+When reading the message log below:
+- Any line whose sender label matches "${contactName}" refers to the CONTACT.
+- Any line whose sender label matches "${appUserName}" refers to the APP USER.
+- If labels are slightly different (nicknames/casing), infer the closest match, but NEVER swap roles.
 
 STATISTICS (computed from the full export):
 ${statsJson}

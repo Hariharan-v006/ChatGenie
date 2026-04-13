@@ -39,7 +39,7 @@ class ChatGenieAccessibilityService : AccessibilityService() {
       lastEmitted = text
       lastEmitTime = now
 
-      AccessibilityEventDispatcher.emitWhatsAppMessage(text.trim())
+      AccessibilityEventDispatcher.emitWhatsAppMessage(text.trim(), this)
     } finally {
       root.recycle()
     }

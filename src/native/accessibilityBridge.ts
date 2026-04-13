@@ -7,6 +7,8 @@ type AccessibilityBridgeNative = {
   openOverlayPermissionSettings: () => void;
   canDrawOverlays: () => Promise<boolean>;
   isAccessibilityServiceEnabled: () => Promise<boolean>;
+  setLiveModeEnabled: (enabled: boolean) => void;
+  getLiveModeEnabled: () => Promise<boolean>;
   addListener: (event: string) => void;
   removeListeners: (count: number) => void;
 };
@@ -65,6 +67,20 @@ export async function getIsAccessibilityServiceEnabled(): Promise<boolean> {
   if (Platform.OS !== 'android' || !Native?.isAccessibilityServiceEnabled) return false;
   try {
     return await Native.isAccessibilityServiceEnabled();
+  } catch {
+    return false;
+  }
+}
+
+export async function setNativeLiveModeEnabled(enabled: boolean): Promise<void> {
+  if (Platform.OS !== 'android' || !Native?.setLiveModeEnabled) return;
+  Native.setLiveModeEnabled(enabled);
+}
+
+export async function getNativeLiveModeEnabled(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !Native?.getLiveModeEnabled) return false;
+  try {
+    return await Native.getLiveModeEnabled();
   } catch {
     return false;
   }

@@ -37,6 +37,7 @@ import supabase, {
   saveChatAnalysis,
   saveKnowledge,
   saveMessages,
+  updateContactYourNameInChat,
   updateContactLastImport,
 } from '../utils/supabase';
 
@@ -52,6 +53,7 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
   const existingContactId = route.params?.contactId;
 
   const [name, setName] = useState('');
+  const [yourName, setYourName] = useState('');
   const [platform, setPlatform] = useState<Platform>('whatsapp');
   const [fileLabel, setFileLabel] = useState<string | null>(null);
   const [fileUri, setFileUri] = useState<string | null>(null);
@@ -69,6 +71,7 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
           setExistingContact(c);
           setName(c.name);
           setPlatform(c.platform);
+          setYourName(resolveAppUserDisplayName(c.your_name_in_chat, ''));
         }
       } catch {
         if (!cancelled) setError('Could not load contact.');
@@ -122,7 +125,7 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
 
       const fullForInfer = existingContactId ? parseChat(content, plat) : parsed;
       const inferredYou = inferAppUserNameFromExport(fullForInfer, contactName).trim();
-      const appUserLabel = resolveAppUserDisplayName(inferredYou || null, 'You');
+      const appUserLabel = resolveAppUserDisplayName((yourName || inferredYou) || null, 'You');
 
       let contactId: string;
 
@@ -141,6 +144,13 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
       } else {
         const created = await createContact(userId, contactName, platform);
         contactId = created.id;
+      }
+
+      // Best-effort: store the app user's sender label so future prompts don't swap participants.
+      try {
+        await updateContactYourNameInChat(contactId, yourName || inferredYou || null);
+      } catch {
+        // ignore
       }
 
       const existingKnowledge = await getKnowledge(contactId);
@@ -201,6 +211,19 @@ export function ImportScreen({ navigation, route }: ImportScreenProps) {
         Export a chat from WhatsApp (.txt) or Telegram (JSON), then pick it below. Use the other
         person’s name exactly as it appears in that export — analysis and AI use it to find their
         messages.
+      </Text>
+
+      <Text style={styles.label}>Your name in the chat export</Text>
+      <TextInput
+        style={styles.input}
+        placeholder="How you appear in the chat file, e.g. Hari"
+        placeholderTextColor="#a1a1aa"
+        value={yourName}
+        onChangeText={setYourName}
+        autoCapitalize="words"
+      />
+      <Text style={[styles.subLabel, styles.subLabelBelowField]}>
+        This helps the insights model avoid mixing up you and the other person.
       </Text>
 
       {existingContactId ? (

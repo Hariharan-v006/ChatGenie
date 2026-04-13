@@ -94,6 +94,16 @@ class AccessibilityBridgeModule(reactContext: ReactApplicationContext) :
     promise.resolve(enabled)
   }
 
+  @ReactMethod
+  fun setLiveModeEnabled(enabled: Boolean) {
+    LiveModeState.setEnabled(reactApplicationContext, enabled)
+  }
+
+  @ReactMethod
+  fun getLiveModeEnabled(promise: Promise) {
+    promise.resolve(LiveModeState.isEnabled(reactApplicationContext))
+  }
+
   /** Required for NativeEventEmitter on RN new architecture */
   @ReactMethod
   fun addListener(eventName: String) {}

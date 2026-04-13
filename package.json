@@ -5,6 +5,7 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
+    "android:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/run-android-windows.ps1",
     "ios": "expo run:ios",
     "web": "expo start --web"
   },

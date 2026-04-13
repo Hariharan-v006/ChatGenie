@@ -4,11 +4,13 @@ import type { RelationshipClassification } from '../types';
 const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY;
 const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
 
+const GEMINI_MODEL = 'models/gemini-2.5-flash-lite' as const;
+
 const getModel = () => {
   if (!genAI) {
     throw new Error('EXPO_PUBLIC_GEMINI_API_KEY is not set');
   }
-  return genAI.getGenerativeModel({ model: 'models/gemini-2.5-flash' });
+  return genAI.getGenerativeModel({ model: GEMINI_MODEL });
 };
 
 const stripFences = (text: string): string =>

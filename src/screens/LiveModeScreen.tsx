@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import {
   ActivityIndicator,
   Alert,
@@ -12,11 +13,13 @@ import {
 import {
   getCanDrawOverlays,
   getIsAccessibilityServiceEnabled,
+  getNativeLiveModeEnabled,
   hideNativeReplyBubble,
   isAccessibilityBridgeAvailable,
   onWhatsAppMessage,
   openAccessibilitySettings,
   openOverlayPermissionSettings,
+  setNativeLiveModeEnabled,
   showNativeReplyBubble,
 } from '../native/accessibilityBridge';
 import type { LiveModeScreenProps } from '../navigation/types';
@@ -53,10 +56,15 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
     if (Platform.OS !== 'android' || !isAccessibilityBridgeAvailable()) return;
     let cancelled = false;
     (async () => {
-      const [a, o] = await Promise.all([getIsAccessibilityServiceEnabled(), getCanDrawOverlays()]);
+      const [a, o, nativeStarted] = await Promise.all([
+        getIsAccessibilityServiceEnabled(),
+        getCanDrawOverlays(),
+        getNativeLiveModeEnabled(),
+      ]);
       if (!cancelled) {
         setA11yEnabled(a);
         setOverlayOk(o);
+        setStarted(nativeStarted);
       }
     })();
     return () => {
@@ -108,7 +116,18 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
       return;
     }
     if (!isAccessibilityBridgeAvailable()) {
-      Alert.alert('Unavailable', 'Native bridge not loaded. Use a development build.');
+      const inExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+      Alert.alert(
+        'Live Mode needs a full Android build',
+        inExpoGo
+          ? 'Expo Go does not include ChatGenie’s accessibility features. From your project folder run:\n\nnpx expo run:android\n\nThen open the installed “ChatGenie” app (not Expo Go).'
+          : 'The native accessibility module did not load. Reinstall the app with npx expo run:android, or clean and rebuild in Android Studio.'
+      );
+      return;
+    }
+    if (started) {
+      await setNativeLiveModeEnabled(false);
+      setStarted(false);
       return;
     }
     if (!profile) {
@@ -141,7 +160,8 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
       return;
     }
 
-    setStarted((s) => !s);
+    await setNativeLiveModeEnabled(true);
+    setStarted(true);
   };
 
   if (Platform.OS !== 'android') {
@@ -164,6 +184,14 @@ export function LiveModeScreen({ route }: LiveModeScreenProps) {
           (WhatsApp only), generates a reply with Gemini, and shows a draggable bubble over other
           apps. Tap the bubble to copy the reply.
         </Text>
+
+        {!isAccessibilityBridgeAvailable() ? (
+          <Text style={styles.warn}>
+            {Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+              ? 'You are in Expo Go. Live Mode only works in the ChatGenie app built on your machine. Run npx expo run:android and use that install.'
+              : 'Native Live Mode support is not available in this build. Use npx expo run:android or a release APK that includes custom native code.'}
+          </Text>
+        ) : null}
 
         {a11yEnabled === false ? (
           <Text style={styles.warn}>Accessibility: off — enable ChatGenie in system settings.</Text>
